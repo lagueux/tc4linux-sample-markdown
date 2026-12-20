@@ -62,10 +62,10 @@ build without the variable never keeps a seal from an earlier signed build.
 
 `Contents/Linux/Markdown` links the distribution's shared libcmark, and
 libcmark puts its full version in the library name: `libcmark.so.0.30.2` on
-Ubuntu 24.04 and 26.04 (package `libcmark0.30.2`), `libcmark.so.0.31.x` on
-Fedora 43 (package `cmark-lib`). So a bundle runs where the same libcmark
-runtime is installed: build it on the distribution and release you install
-it on. (Linking `libcmark.a` instead is an option for your own plugin; this
+Ubuntu 24.04 and 26.04 (package `libcmark0.30.2`), `libcmark.so.0.30.3` on
+Fedora 43 (package `cmark-lib`), and newer releases move on (0.31.x). So a
+bundle runs where the same libcmark runtime is installed: build it on the
+distribution and release you install it on. (Linking `libcmark.a` instead is an option for your own plugin; this
 sample stays dynamic.)
 
 ## What to look at
