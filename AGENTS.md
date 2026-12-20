@@ -4,18 +4,21 @@
 
 `lagueux/tc4linux-sample-markdown` is the public, MIT-licensed reference **Viewer plugin** (`.WLX` equivalent) sample for **tc4linux**. Built on [`lagueux/tc4linux-plugin-sdk`](https://github.com/lagueux/tc4linux-plugin-sdk), it renders CommonMark Markdown files cleanly inside tc4linux's Lister (`F3`) and Quick View (`Ctrl+Q`) panes in both dark and light themes.
 
-### Current Repository State
-- This repository is currently scaffolded with `LICENSE` and root agent configuration files only. No `CMakeLists.txt`, `make-plugin.sh`, source tree, or GitHub Actions workflows are committed yet.
-- Initial implementation (blocked on `lagueux/tc4linux-plugin-sdk` `1.0.0`) is tracked in [`lagueux/tc4linux-sample-markdown#1`](https://github.com/lagueux/tc4linux-sample-markdown/issues/1).
+### Repository Layout
+- `src/` — `markdown_core` (pure: `markdown_priority`, `markdown_renderer`, `html_escape`; libcmark + std only), `markdown_viewer` (SDK adapter: `markdown_viewer_plugin`, `source_reader`, `heartbeat`), `main.cpp` (the `Markdown` executable).
+- `tests/` — Catch2 suites: `markdown_tests` (label `unit`: renderer, GFM, safety, reader, heartbeat, adapter, in-process and spawned-binary wire tests, bundle layout) and `markdown_qtgui_tests` (label `qtgui`: `QTextDocument` import, offscreen, built only when `Qt6::Gui` is found). `tests/support/wire_client.hpp` is copied from the SDK's test client.
+- `manifest.json`, `make-plugin.sh`, `.github/workflows/ci.yml`, `README.md`.
 
-### Target Architecture
+### Architecture
 - **Plugin Role:** Out-of-process `ViewerPlugin` running on `PluginServer` over the SDK 2 length-prefixed JSON `stdin`/`stdout` wire protocol (`viewer.priority` and `viewer.render`).
-- **Renderer:** Pure, unit-testable `MarkdownRenderer` powered by `libcmark`:
-  - **Priority rules:** `.md`, `.markdown`, and `.mdown` return `Preferred`; files whose 8 KiB prefix looks like Markdown return `Fallback`; all others return `Decline`.
-  - **Theme-agnostic HTML:** Outputs clean HTML targeting `QTextBrowser`'s CSS 2.1 subset (`h1..h6`, `p`, `strong`/`em`/`del`, `ul`/`ol`/`li`, `blockquote`, `pre`/`code`, `hr`, `a`, `table`, Unicode `☐`/`☑` task items) with **no hardcoded light/dark foreground colours**, letting `tc4linux`'s `PluginHTMLTheme` style it automatically.
-  - **Cancellation & Keep-Alives:** Honors `std::stop_token` cancellation and sends negotiated keep-alive frames during long `viewer.render` calls.
-- **Bundle Output:** `make-plugin.sh` assembles an unpacked universal `Markdown.tcplugin/` directory (`Contents/Resources/manifest.json` + `Contents/Linux/Markdown`, optional detached Ed25519 minisign seal, zero symlinks) with output destination configurable via `OUT_DIR`.
-- **Stack:** C++23, `Qt6::Core` (no `Qt6::Widgets`), `tc4::pluginsdk` (`1.0.0` via CMake `FetchContent` / `find_package`), `libcmark`, CMake >= 3.22, Ninja, Catch2, `x86_64` Linux.
+- **Renderer:** Pure, unit-testable `renderHtml()` on `libcmark` (safe mode) with its own iterative AST-to-HTML emitter:
+  - **Priority rules:** `.md`, `.markdown`, and `.mdown` return `Preferred`; files whose first 512 bytes are valid UTF-8 starting with `# ` return `Fallback`; a NUL anywhere in the 8 KiB prefix and everything else return `Decline`.
+  - **Theme-agnostic HTML:** Outputs clean HTML targeting `QTextBrowser`'s CSS 2.1 subset (`h1..h6`, `p`, `strong`/`em`/`s`, `ul`/`ol`/`li`, `blockquote`, `pre`/`code`, `hr`, `a`, `table`, Unicode `☐`/`☑` task items) with **no hardcoded light/dark foreground colours**, letting `tc4linux`'s `PluginHTMLTheme` style it automatically. Strikethrough uses `<s>` because Qt's rich-text importer ignores `<del>`.
+  - **GFM on plain cmark:** pipe tables, `~~strikethrough~~` and task lists are implemented on the cmark AST (no `cmark-gfm`, which official Fedora does not package).
+  - **Safety:** raw HTML blocks are dropped, inline HTML tags dropped, links allowlisted (`http`, `https`, `mailto`, `ftp`, relative), images shown as `[alt]` text, C0 controls replaced; 4 MiB source cap (larger files show their head plus a notice) and an incremental 16 MiB output cap (`document too large to preview`).
+  - **Cancellation & Keep-Alives:** Honors `std::stop_token` cancellation and sends rate-limited negotiated keep-alive / progress frames during `viewer.render`.
+- **Bundle Output:** `make-plugin.sh` assembles an unpacked universal `Markdown.tc4lplugin/` directory (`Contents/Resources/manifest.json` + `Contents/Linux/Markdown`, optional detached Ed25519 minisign seal, zero symlinks) and copies it to `OUT_DIR` (default `$HOME/Developer/tc4/tc4linux-plugins-uat`).
+- **Stack:** C++23, `Qt6::Core` (no `Qt6::Widgets`), `tc4::pluginsdk` `1.0.0` (CMake `FetchContent` pinned to commit `c49251b81e75b3c96a28e90a631e1682cd1edbe6`, or `find_package` with `-DMARKDOWN_USE_INSTALLED_SDK=ON`), `libcmark` (found through pkg-config first), CMake >= 3.22, Ninja, Catch2 v3.16.0, `x86_64` Linux.
 
 ## Links
 
@@ -30,23 +33,40 @@
 
 ## Build, Test & Preflight Commands
 
-This repository does not yet contain `CMakeLists.txt`, `make-plugin.sh`, or `.github/workflows/`. Update this section with the exact verified commands when [`#1`](https://github.com/lagueux/tc4linux-sample-markdown/issues/1) lands.
-
 ### Linux Toolchain & Distro Dependencies
-- **Compiler & Build Tools:** GCC >= 12 or Clang (C++23), CMake >= 3.22, Ninja
+- **Compiler & Build Tools:** GCC >= 12 or Clang (C++23), CMake >= 3.22, Ninja, pkg-config
 - **System Libraries:**
-  - Ubuntu 26.04: `qt6-base-dev`, `libcmark-dev`
+  - Ubuntu 24.04 / 26.04: `qt6-base-dev`, `libcmark-dev`
   - Fedora 43: `qt6-qtbase-devel`, `cmark-devel`
-- **SDK & Tests:** `lagueux/tc4linux-plugin-sdk` `1.0.0` (`FetchContent` / `find_package`), Catch2
-- **CI:** No GitHub Actions workflows are configured yet.
+- **SDK & Tests:** `lagueux/tc4linux-plugin-sdk` `1.0.0` and Catch2 v3.16.0 are fetched by CMake (offline: `-DFETCHCONTENT_SOURCE_DIR_TC4PLUGINSDK=<sdk checkout at 1.0.0>`, `-DFETCHCONTENT_SOURCE_DIR_CATCH2=<extracted Catch2 v3.16.0>`; never commit those local paths).
+- **CI:** `.github/workflows/ci.yml` on GitHub-hosted `ubuntu-24.04` only (never a self-hosted runner): GCC (`-Werror`, all tests, `make-plugin.sh`, `shellcheck`), Clang (`-Werror`, all tests), and sanitizers (ASan+UBSan and TSan, `ctest -LE qtgui`).
 
-### Expected Build, Test & Packaging Workflow (once `#1` lands)
+### Verified Build, Test & Packaging Commands
 ```sh
-cmake -S . -B build -G Ninja
-cmake --build build
-ctest --test-dir build --output-on-failure
-./make-plugin.sh
+cmake -S . -B build/gcc -G Ninja -DMARKDOWN_WERROR=ON
+cmake --build build/gcc
+ctest --test-dir build/gcc --output-on-failure            # labels: unit, qtgui
+
+cmake -S . -B build/clang -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DMARKDOWN_WERROR=ON
+cmake --build build/clang && ctest --test-dir build/clang --output-on-failure
+
+cmake -S . -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMARKDOWN_WERROR=ON \
+  -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+  -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+cmake --build build/asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+  ctest --test-dir build/asan -LE qtgui --output-on-failure
+
+cmake -S . -B build/tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMARKDOWN_WERROR=ON \
+  -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
+cmake --build build/tsan
+# TSan needs vm.mmap_rnd_bits <= 28 (CI sets it); without sudo, disable ASLR instead:
+TSAN_OPTIONS=halt_on_error=1 setarch "$(uname -m)" -R ctest --test-dir build/tsan -LE qtgui --output-on-failure
+
+shellcheck make-plugin.sh
+./make-plugin.sh debug && ./make-plugin.sh   # release last; prints the resolved OUT_DIR
 ```
+Tests use `DISCOVERY_MODE PRE_TEST`, so a wrapper around `ctest` (such as `setarch -R`) also covers test discovery.
 
 ## Hard Invariants
 
@@ -59,4 +79,4 @@ ctest --test-dir build --output-on-failure
 - **Theme-agnostic `QTextBrowser` HTML:** Never emit hardcoded light/dark foreground colours in rendered HTML; stay within `QTextBrowser`'s CSS 2.1 subset so `tc4linux`'s `PluginHTMLTheme` adapts cleanly in both Lister and Quick View.
 - **Honest viewer priority:** Claim `Preferred` for `.md`/`.markdown`/`.mdown`, `Fallback` only when the prefix looks like Markdown, and `Decline` for everything else; honor `std::stop_token` cancellation and negotiated keep-alives on `viewer.render`.
 - **Wire & stdout discipline:** Never write logs to `stdout` (reserved exclusively for SDK 2 wire frames; log to `stderr`).
-- **Symlink-free `.tcplugin` bundle:** `Markdown.tcplugin/` must contain only regular files and directories (`Contents/Resources/manifest.json` and owner-executable `Contents/Linux/Markdown`); `tc4linux` rejects any bundle containing symlinks or special files.
+- **Symlink-free `.tc4lplugin` bundle:** `Markdown.tc4lplugin/` must contain only regular files and directories (`Contents/Resources/manifest.json` and owner-executable `Contents/Linux/Markdown`); `tc4linux` rejects any bundle containing symlinks or special files.
