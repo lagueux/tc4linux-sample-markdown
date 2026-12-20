@@ -13,6 +13,7 @@
 #include <QTextFrame>
 #include <QTextList>
 #include <QTextTable>
+#include <QtGlobal>
 
 #include <string>
 
@@ -89,7 +90,9 @@ TEST_CASE("tables, strikethrough, task boxes and list numbers survive import", "
     for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
         if (QTextList *list = block.textList(); list != nullptr && block.text() == QStringLiteral("three")) {
             sawStart = true;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0) // QTextListFormat::start() is Qt 6.6+
             CHECK(list->format().start() == 3);
+#endif
         }
     }
     CHECK(sawStart);

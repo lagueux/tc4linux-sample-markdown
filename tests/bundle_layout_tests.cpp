@@ -5,10 +5,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QByteArray>
+#include <QFile>
 
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <set>
 #include <string>
 
@@ -19,9 +18,9 @@ using namespace tc4::samples::markdown;
 
 namespace {
 QByteArray readAll(const fs::path &path) {
-    std::ifstream in(path, std::ios::binary);
-    const std::string bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    return QByteArray::fromStdString(bytes);
+    QFile file(QString::fromStdString(path.string()));
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    return file.readAll();
 }
 } // namespace
 
