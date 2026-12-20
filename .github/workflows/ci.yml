@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-gcc:
+    name: GCC (Ubuntu 24.04) + bundle
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install toolchain, Qt6 and libcmark
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config g++ qt6-base-dev libcmark-dev
+
+      - name: Configure and build (GCC, -Werror)
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DMARKDOWN_WERROR=ON
+          cmake --build build
+
+      - name: Run all tests (unit + qtgui)
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Lint make-plugin.sh
+        run: shellcheck make-plugin.sh
+
+      - name: Build and verify the bundle
+        run: |
+          set -euo pipefail
+          OUT_DIR="$RUNNER_TEMP/uat" ./make-plugin.sh
+          bundle="$RUNNER_TEMP/uat/Markdown.tc4lplugin"
+          test -z "$(find "$bundle" -type l)"
+          test "$(stat -c %a "$bundle/Contents/Linux/Markdown")" = 755
+          test -f "$bundle/Contents/Resources/manifest.json"
+          test ! -e "$bundle/Contents/CHECKSUMS"
+
+  build-clang:
+    name: Clang (Ubuntu 24.04)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install toolchain, Qt6 and libcmark
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config clang qt6-base-dev libcmark-dev
+
+      - name: Configure and build (Clang, -Werror)
+        run: |
+          cmake -S . -B build-clang -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DMARKDOWN_WERROR=ON
+          cmake --build build-clang
+
+      - name: Run all tests (unit + qtgui)
+        run: ctest --test-dir build-clang --output-on-failure
+
+  sanitizers:
+    name: Sanitizers (ASan+UBSan & TSan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install toolchain, Qt6 and libcmark
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config g++ qt6-base-dev libcmark-dev
+
+      - name: Configure, build and test (ASan + UBSan)
+        run: |
+          cmake -S . -B build-asan -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" \
+            -DMARKDOWN_WERROR=ON
+          cmake --build build-asan
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+            ctest --test-dir build-asan -LE qtgui --output-on-failure
+
+      - name: Configure, build and test (TSan)
+        run: |
+          sudo sysctl -w vm.mmap_rnd_bits=28
+          cmake -S . -B build-tsan -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread" \
+            -DMARKDOWN_WERROR=ON
+          cmake --build build-tsan
+          TSAN_OPTIONS=halt_on_error=1 \
+            ctest --test-dir build-tsan -LE qtgui --output-on-failure
