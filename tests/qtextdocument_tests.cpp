@@ -97,3 +97,34 @@ TEST_CASE("tables, strikethrough, task boxes and list numbers survive import", "
     }
     CHECK(sawStart);
 }
+
+TEST_CASE("hostile HTML and GFM table strikethrough stay theme-agnostic in QTextDocument",
+          "[qtgui][adversarial]") {
+    const std::string doc =
+        "# Heading\n\n"
+        "<style>body{color:#fff;background:#000}</style>\n\n"
+        "Inline <font color=\"red\">red</font> <span style=\"background:yellow\">span</span> "
+        "![alt](https://evil.example/img.png)\n\n"
+        "| Left | Center | Right | Plain |\n"
+        "|:-----|:------:|------:|-------|\n"
+        "| ~~struck~~ | *em* | [ok](https://example.com) | [no](javascript:alert(1)) |\n";
+    QTextDocument document;
+    load(document, doc);
+
+    bool sawStruck = false;
+    for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
+        CHECK_FALSE(block.blockFormat().hasProperty(QTextFormat::BackgroundBrush));
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const QTextCharFormat format = it.fragment().charFormat();
+            CHECK_FALSE(format.hasProperty(QTextFormat::BackgroundBrush));
+            if (!format.isAnchor()) {
+                CHECK_FALSE(format.hasProperty(QTextFormat::ForegroundBrush));
+            }
+            if (it.fragment().text() == QStringLiteral("struck")) {
+                sawStruck = format.fontStrikeOut();
+            }
+        }
+    }
+    CHECK(sawStruck);
+    CHECK(document.toPlainText().contains(QStringLiteral("[alt]")));
+}

@@ -28,6 +28,7 @@ add_executable(markdown_tests
   wire_inprocess_tests.cpp
   wire_process_tests.cpp
   bundle_layout_tests.cpp
+  adversarial_tests.cpp
 )
 target_include_directories(markdown_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(markdown_tests
