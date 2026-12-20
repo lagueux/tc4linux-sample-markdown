@@ -58,7 +58,9 @@ fi
 verify_bundle() {
   local bundle="$1"
   local sealed="$2"
-  [ -d "$bundle" ] && [ ! -L "$bundle" ] || die "$bundle is not a directory"
+  if [ ! -d "$bundle" ] || [ -L "$bundle" ]; then
+    die "$bundle is not a directory"
+  fi
   if [ -n "$(find "$bundle" -type l)" ]; then
     die "$bundle contains a symbolic link"
   fi
